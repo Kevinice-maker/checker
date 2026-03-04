@@ -1,17 +1,18 @@
-# Vmall 商详页自动化巡检工具
+# 商详页自动化智能巡检工具
 
-本项目是一个用于自动化校验华为商城 (Vmall) 商品详情页商品信息、价格、参数、以及宣传文案正确性的检测工具。
+本项目是一个用于自动化校验电商商品详情页数据一致性、参数完整性以及宣传文案合规性的智能检测工具。
 
 ## 核心架构
-该工具采用 **混合双擎抓取 + 智能大模型推理** 的技术方案：
-1. **数据与长图采集 (Hybrid Fetcher)**：通过拦截 API 请求极速获取商详页的底层 JSON 数据源（价格、SKU名称、详细参数），并提取商详底部的长图列表。
+该工具采用 **无头浏览器抓取 + 智能大模型推理** 的技术方案：
+1. **数据与图片采集 (Browser Fetcher)**：通过 Playwright 驱动真实浏览器渲染页面，直接从 DOM 中提取页面显示的其实商品名称、价格、规格参数表、促销信息，并自动滚动收集详情页面的长图。
 2. **文本提取 (PaddleOCR)**：自动下载详情长图，通过内置的 `PaddleOCR` 引擎对图片进行本地图像文字识别，提取所有的商品宣发图文信息。
-3. **AI 逻辑验证引擎 (LLM Validator)**：舍弃了脆弱的正则匹配规则，将提取到的所有 API JSON 数据和 OCR 文本组合作为上下文，交给 LLM（大语言模型，默认配置为 `glm-4.7`）进行智能理解与柔性推理验证。
+3. **AI 逻辑验证引擎 (LLM Validator)**：将提取到的所有页面结构化数据和 OCR 文本组合作为上下文，交给 LLM（大语言模型，默认配置为 `glm-4.7`）进行智能理解与柔性推理验证。引擎会自动探测商品品类，并对品类关键参数完整性、价格一致性、错别字/术语、广告法合规等维度进行全面检查。
+4. **可视化报告 (Report Generator)**：一键生成美观的 HTML 可视化巡检报告，包含评估摘要、错误详情卡片（附问题图片缩略图）和优化建议。
 
 ## 环境依赖
 * Python 3.9+ (推荐使用 Python 3.11)
 * [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 与 PaddlePaddle 框架
-* Playwright (用于静默加载页面抓取请求)
+* Playwright (用于页面渲染和 DOM 数据提取)
 
 ### 安装步骤
 1. 克隆/进入项目目录。
@@ -31,45 +32,34 @@ playwright install chromium
 ```bash
 # MacOS/Linux
 export OPENAI_API_KEY="你的秘钥"
-# 如果使用了智谱等兼容 OpenAI 格式的其他厂商 API
-export OPENAI_BASE_URL="https://api.z.ai/api/coding/paas/v4"
+# 如果使用了智谱等兼容 OpenAI 格式的其他厂商 API，如：
+export OPENAI_BASE_URL="https://open.bigmodel.cn/api/paas/v4/"
 ```
 
-### 2. 准备预期标准文件 (Expected JSON)
-你需要给出一个预期标准字典（JSON格式），描述你希望检测的该款手机**应该长什么样、卖多少钱、包含什么宣发亮点**。例如创建 `test_expected.json`：
-```json
-{
-  "product_name": "nova 15 Ultra",
-  "expected_price": "4699",
-  "memory": "256GB",
-  "color": "带感绿",
-  "promotions": ["下拉至商详页教育认证额外优惠100元"]
-}
-```
+### 2. 执行检测 CLI
+使用 `main.py` 传入目标商品的 URL 即可开始自动化巡检。**注意：工具会自动识别当前商品品类及应具备的基准参数，无需手动提供测试基准文件。**
 
-### 3. 执行检测 CLI
-使用 `main.py` 传入目标商品的 URL 以及预期文件：
 ```bash
-python src/main.py --url "https://www.vmall.com/product/comdetail/index.html?prdId=10086970282543&sbomCode=2601010599903" --expected test_expected.json
+python src/main.py --url "https://www.example.com/product/12345.html"
 ```
 
 **命令行参数：**
-* `--url`: (必填) 需要检测的 Vmall 商品详情页完整 URL 链接。
-* `--expected`: (必填) 预期校验标准文件路径（如上方的 `test_expected.json`）。
-* `--output`: (选填) 分析报告输出文件名，默认为 `report.json`。
+* `--url`: (必填) 需要检测的商品详情页完整 URL 链接。
+* `--output`: (选填) 分析报告输出文件前缀，默认为 `report`。工具会自动生成 `report.json` 和 `report.html`。
+* `--max-images`: (选填) 允许 OCR 处理的最大详情图数量，默认为 `40` 张。
 
-### 4. 结果查看
-脚本会在终端输出 LLM 的推理结果，例如：
+### 3. 结果查看
+脚本会在终端输出运行进度及 LLM 的推理结果，例如：
 ```text
 ==================================================
 VERIFICATION RESULT
 ==================================================
-Passed: ✅ YES / ❌ NO
-Errors:
-  - 发现实际原价是 4999，但不符合预期文件中设定的 4699。
-Reason:
-价格信息提取不一致，宣发长图中成功找到了关于 100W 充电的文案但缺失了屏幕刷新率信息。
+Passed: ❌ NO
+[错别字] - 电池容量标识错误 (原文: "50000mAh大电池")
+[参数不一致] - 价格信息不符 (原文: "首发优惠价 2999" -> 实际页面价格为 3599)
+[广告违规] - 绝对化用语 (原文: "全球最强处理器")
 ==================================================
-Saved detailed report to report.json
+✅ 详细数据已保存至: report.json
+✅ 可视化报告已生成: report.html
 ```
-详细的 Json 报告会默认保存在工作目录的 `report.json` 中。
+详细的 Json 报告及美观的 HTML 网页报告会默认保存在工作目录中，使用浏览器打开 `report.html` 即可直观查看带图文的详细问题清单与优化建议。
